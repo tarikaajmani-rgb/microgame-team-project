@@ -1,0 +1,188 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <time.h>
+
+#define ROWS 6
+#define COLS 6
+#define TARGET_LEN 4
+#define MAX_LINE 100
+
+// Structure to hold the loaded 4-letter dictionary
+typedef struct {
+    char (*words)[TARGET_LEN + 1];
+    int count;
+} Dictionary;
+
+// Check if a word from the file is strictly 4 letters
+int isValidFourLetterWord(char *word) {
+    word[strcspn(word, "\r\n")] = 0;
+    if (strlen(word) != TARGET_LEN) return 0;
+
+    for (int i = 0; i < TARGET_LEN; i++) {
+        if (!isalpha((unsigned char)word[i])) return 0;
+        word[i] = toupper((unsigned char)word[i]);
+    }
+    return 1;
+}
+
+// Load 4-letter words from words.txt
+Dictionary loadDictionary(const char *filename) {
+    Dictionary dict = {NULL, 0};
+    FILE *file = fopen(filename, "r");
+    if (!file) return dict;
+
+    int capacity = 1000;
+    dict.words = malloc(capacity * sizeof(*dict.words));
+    char buffer[MAX_LINE];
+
+    while (fgets(buffer, sizeof(buffer), file)) {
+        if (isValidFourLetterWord(buffer)) {
+            if (dict.count >= capacity) {
+                capacity *= 2;
+                dict.words = realloc(dict.words, capacity * sizeof(*dict.words));
+            }
+            strcpy(dict.words[dict.count++], buffer);
+        }
+    }
+    fclose(file);
+    return dict;
+}
+
+// Check if the player's 4-letter word exists in the dictionary
+int isMeaningfulWord(Dictionary *dict, const char *attempt) {
+    for (int i = 0; i < dict->count; i++) {
+        if (strcmp(dict->words[i], attempt) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Generate a weighted random letter (vowels appear slightly more often for playability)
+char getRandomLetter() {
+    const char *alphabet = "AAABCDEEEFGHIIIJKLMNOOOPQRSTUUUVWXYZ";
+    return alphabet[rand() % strlen(alphabet)];
+}
+
+// Count how many empty '.' spaces remain on the grid
+int countEmptyCells(char grid[ROWS][COLS]) {
+    int empty = 0;
+    for (int i = 0; i < ROWS; i++) {
+        for (int j = 0; j < COLS; j++) {
+            if (grid[i][j] == '.') empty++;
+        }
+    }
+    return empty;
+}
+
+// Place 'count' new random letters into random empty spaces
+void spawnLetters(char grid[ROWS][COLS], int count) {
+    for (int i = 0; i < count; i++) {
+        if (countEmptyCells(grid) == 0) return;
+        int r, c;
+        do {
+            r = rand() % ROWS;
+            c = rand() % COLS;
+        } while (grid[r][c] != '.');
+
+        grid[r][c] = getRandomLetter();
+    }
+}
+
+// Display the 6x6 grid with row/column numbers for easy selection
+void printGrid(char grid[ROWS][COLS]) {
+    printf("\n    ");
+    for (int j = 0; j < COLS; j++) printf("%d ", j);
+    printf("\n   -------------\n");
+
+    for (int i = 0; i < ROWS; i++) {
+        printf("%d | ", i);
+        for (int j = 0; j < COLS; j++) {
+            printf("%c ", grid[i][j]);
+        }
+        printf("\n");
+    }
+    printf("\n");
+}
+
+int main() {
+    srand((unsigned int)time(NULL));
+
+    // 1. Load Dictionary
+    Dictionary dict = loadDictionary("words.txt");
+    if (dict.count == 0) {
+        printf("Error: Could not load 4-letter words from 'words.txt'.\n");
+        return 1;
+    }
+    printf("Loaded %d valid 4-letter words.\n", dict.count);
+
+    // 2. Initialize empty 6x6 grid and spawn initial 4 letters
+    char grid[ROWS][COLS];
+    for (int i = 0; i < ROWS; i++) {
+        for (int j = 0; j < COLS; j++) {
+            grid[i][j] = '.';
+        }
+    }
+    spawnLetters(grid, 4);
+
+    char collected[TARGET_LEN + 1] = "";
+    int collectedCount = 0;
+
+    // 3. Main Game Loop
+    while (collectedCount < TARGET_LEN) {
+        printGrid(grid);
+        printf("Collected Letters (%d/%d): %s\n", collectedCount, TARGET_LEN, collected);
+
+        int r, c;
+        printf("Enter row and column to pick a letter (e.g., 2 4): ");
+        if (scanf("%d %d", &r, &c) != 2) {
+            printf("Invalid input. Please enter two numbers.\n");
+            while (getchar() != '\n'); // Clear input buffer
+            continue;
+        }
+
+        // Validate coordinates
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS || grid[r][c] == '.') {
+            printf("Invalid selection! Pick a cell containing a letter.\n");
+            continue;
+        }
+
+        // Collect the chosen letter
+        collected[collectedCount++] = grid[r][c];
+        collected[collectedCount] = '\0';
+
+        // Remove the picked letter from the grid
+        grid[r][c] = '.';
+
+        // Check if player has collected 4 letters
+        if (collectedCount == TARGET_LEN) {
+            break;
+        }
+
+        // Check if board has room to spawn 2 more letters
+        if (countEmptyCells(grid) < 2) {
+            printf("\nGame Over! The grid ran out of space.\n");
+            free(dict.words);
+            return 0;
+        }
+
+        // Replace the 1 picked letter with 2 new random letters
+        spawnLetters(grid, 2);
+    }
+
+    // 4. Final Word Validation
+    printf("\n==============================\n");
+    printf("Your final 4-letter word: %s\n", collected);
+
+    if (isMeaningfulWord(&dict, collected)) {
+        printf("SUCCESS! '%s' is a valid English word!\n", collected);
+    } else {
+        printf("GAME OVER! '%s' is not in the dictionary.\n", collected);
+    }
+    printf("==============================\n");
+
+    free(dict.words);
+    return 0;
+}
