@@ -476,7 +476,201 @@ static void client_run(const char *host,int port) {
         if(game) { /* leave final board displayed */ }
     }
 }
+/* ================= RAYLIB GRAPHICAL CLIENT ================= */
+#undef Rectangle
+#undef CloseWindow
+#undef ShowCursor
+#undef LoadImage
+#undef DrawText
+#undef PlaySound
+#include "raylib.h"
 
+static void draw_raylib_screen(int id, int round, int secs, int joinedNow, int over, int game,
+                               const char *msg, const char *map, char players[4][128], const char *drops) {
+    int on[4] = {0}, rr[4] = {0}, cc[4] = {0}, box[4] = {0}, carry[4] = {-1, -1, -1, -1}, score[4] = {0}, stun[4] = {0};
+    for (int i = 0; i < 4; i++) {
+        sscanf(players[i], "%d,%d,%d,%d,%d,%d,%d", &on[i], &rr[i], &cc[i], &box[i], &carry[i], &score[i], &stun[i]);
+    }
+
+    Color pColors[4] = { RED, BLUE, GREEN, ORANGE };
+    int tile = 26;
+    int offX = 20, offY = 55;
+
+    BeginDrawing();
+    ClearBackground((Color){ 24, 26, 33, 255 });
+
+    /* Top HUD Bar */
+    DrawText(TextFormat("ROUND %d  |  TIME %02d:%02d  |  PLAYERS %d/%d",
+             round, secs / 60, secs % 60, joinedNow, totalPlayers), 20, 18, 20, RAYWHITE);
+    DrawText(TextFormat("YOU: PLAYER %c", 'A' + id), 510, 18, 20, pColors[id]);
+
+    /* 25x25 Arena Grid */
+    for (int r = 0; r < N; r++) {
+        for (int c = 0; c < N; c++) {
+            int x = offX + c * tile;
+            int y = offY + r * tile;
+            char ch = map[r * N + c];
+
+            if (ch == '_') continue; /* Outside circular arena */
+
+            if (ch == '#') {
+                DrawRectangle(x, y, tile - 1, tile - 1, (Color){ 90, 95, 110, 255 });
+            } else if (ch >= '0' && ch <= '3') {
+                int owner = ch - '0';
+                DrawRectangle(x, y, tile - 1, tile - 1, Fade(pColors[owner], 0.35f));
+                DrawRectangleLines(x, y, tile - 1, tile - 1, pColors[owner]);
+            } else {
+                DrawRectangle(x, y, tile - 1, tile - 1, (Color){ 42, 46, 56, 255 });
+            }
+
+            /* Dropped Letters */
+            if (drops[r * N + c] == '*') {
+                DrawRectangle(x + 7, y + 7, tile - 15, tile - 15, GOLD);
+                DrawRectangleLines(x + 7, y + 7, tile - 15, tile - 15, WHITE);
+            }
+        }
+    }
+
+    /* Draw Players */
+    for (int i = 0; i < 4; i++) {
+        if (!on[i]) continue;
+        int cx = offX + cc[i] * tile + tile / 2;
+        int cy = offY + rr[i] * tile + tile / 2;
+
+        if (stun[i]) {
+            DrawCircleLines(cx, cy, tile * 0.44f, YELLOW);
+            DrawCircle(cx, cy, tile * 0.35f, Fade(pColors[i], 0.4f));
+        } else {
+            DrawCircle(cx, cy, tile * 0.40f, pColors[i]);
+            DrawCircleLines(cx, cy, tile * 0.40f, WHITE);
+        }
+
+        /* Player Letter Label */
+        char label[2] = { (char)('A' + i), '\0' };
+        DrawText(label, cx - 5, cy - 7, 15, WHITE);
+
+        /* Carrying Indicator Badge */
+        if (carry[i] >= 0) {
+            DrawCircle(cx + 8, cy - 8, 6, pColors[carry[i]]);
+            DrawCircleLines(cx + 8, cy - 8, 6, WHITE);
+        }
+    }
+
+    /* Right Side Scoreboard & Controls */
+    int sideX = offX + N * tile + 25;
+    DrawText("SCOREBOARD", sideX, 55, 20, LIGHTGRAY);
+    for (int i = 0; i < 4; i++) {
+        if (!on[i]) continue;
+        int py = 90 + i * 75;
+        DrawRectangle(sideX, py, 230, 62, (Color){ 34, 38, 48, 255 });
+        DrawRectangle(sideX, py, 8, 62, pColors[i]);
+        DrawText(TextFormat("Player %c %s", 'A' + i, stun[i] ? "(STUNNED)" : ""), sideX + 18, py + 8, 18, pColors[i]);
+        DrawText(TextFormat("Score: %d/8  |  Box: %d", score[i], box[i]), sideX + 18, py + 32, 16, RAYWHITE);
+    }
+
+    DrawText("CONTROLS", sideX, 410, 18, LIGHTGRAY);
+    DrawText("W A S D : Move", sideX, 438, 16, GRAY);
+    DrawText("Q : Snatch Letter", sideX, 462, 16, GRAY);
+    DrawText("R : Attack / Stun", sideX, 486, 16, GRAY);
+    DrawText("ESC : Quit", sideX, 510, 16, GRAY);
+
+    /* Bottom Status Banner */
+    DrawRectangle(20, offY + N * tile + 12, 900, 36, over ? MAROON : (Color){ 34, 38, 48, 255 });
+    DrawText(msg, 32, offY + N * tile + 20, 18, WHITE);
+
+    EndDrawing();
+}
+
+static void client_run(const char *host, int port) {
+    socket_t s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == INVALID_SOCKET) { fprintf(stderr, "Socket creation failed.\n"); return; }
+
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons((unsigned short)port);
+    if (inet_pton(AF_INET, host, &a.sin_addr) != 1) {
+        fprintf(stderr, "Use a numeric IPv4 address, e.g. 127.0.0.1\n");
+        CLOSESOCK(s); return;
+    }
+
+    if (connect(s, (struct sockaddr *)&a, sizeof a) == SOCKET_ERROR) {
+        fprintf(stderr, "Could not connect to %s:%d\n", host, port);
+        CLOSESOCK(s); return;
+    }
+
+    char input[BUF_SIZE], map[N * N + 1], drops[N * N + 1], players[4][128] = {{0}};
+    memset(map, '.', N * N); map[N * N] = '\0';
+    memset(drops, '.', N * N); drops[N * N] = '\0';
+
+    int id = -1, used = 0, round = 0, secs = 0, jn = 0, over = 0, game = 0;
+    char msg[200] = "Connected. Waiting for player assignment...";
+
+    while (id < 0) {
+        int n = recv(s, input, sizeof input - 1, 0);
+        if (n <= 0) { fprintf(stderr, "Server closed connection.\n"); CLOSESOCK(s); return; }
+        input[n] = '\0';
+        char *w = strstr(input, "I|");
+        if (w) {
+            id = atoi(w + 2);
+            char *sep = strchr(w + 2, '|');
+            if (sep) totalPlayers = atoi(sep + 1);
+        }
+        if (strstr(input, "E|")) {
+            fprintf(stderr, "%s\n", input + 2);
+            CLOSESOCK(s); return;
+        }
+    }
+
+    set_nonblocking(s);
+    InitWindow(940, 760, "Capture Game - Raylib Client");
+    SetTargetFPS(60);
+
+    while (!WindowShouldClose()) {
+        /* Send Keyboard Controls */
+        char key = 0;
+        if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP))    key = 'w';
+        if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN))  key = 's';
+        if (IsKeyPressed(KEY_A) || IsKeyPressed(KEY_LEFT))  key = 'a';
+        if (IsKeyPressed(KEY_D) || IsKeyPressed(KEY_RIGHT)) key = 'd';
+        if (IsKeyPressed(KEY_Q)) key = 'q';
+        if (IsKeyPressed(KEY_R)) key = 'r';
+        if (key != 0) send(s, &key, 1, 0);
+
+        /* Receive Server State Updates */
+        for (;;) {
+            int n = recv(s, input + used, (int)sizeof(input) - used - 1, 0);
+            if (n > 0) used += n;
+            else if (n == 0) { snprintf(msg, sizeof msg, "Server disconnected."); break; }
+            else {
+                int e = SOCKERR();
+                if (!WOULD_BLOCK(e)) snprintf(msg, sizeof msg, "Network error.");
+                break;
+            }
+        }
+
+        input[used] = '\0';
+        char *nl;
+        while ((nl = strchr(input, '\n')) != NULL) {
+            *nl = '\0';
+            if (input[0] == 'S') {
+                char copy[BUF_SIZE];
+                snprintf(copy, sizeof copy, "%s", input);
+                parse_state(copy, &round, &secs, &jn, &over, &game, msg, map, players, drops);
+            }
+            int remain = used - (int)(nl - input) - 1;
+            memmove(input, nl + 1, (size_t)remain);
+            used = remain;
+            input[used] = '\0';
+        }
+        if (used >= (int)sizeof(input) - 2) used = 0;
+
+        draw_raylib_screen(id, round, secs, jn, over, game, msg, map, players, drops);
+    }
+
+    CloseWindow();
+    CLOSESOCK(s);
+}
 int main(int argc,char **argv) {
     if(!net_init()){fprintf(stderr,"Network initialization failed.\n");return 1;}
     if(argc<2 || (strcmp(argv[1],"server")&&strcmp(argv[1],"client"))) {
