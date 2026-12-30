@@ -408,13 +408,25 @@ static void draw_screen(int id,int round,int secs,int joinedNow,int over,int gam
     fflush(stdout);
 }
 /* ================= RAYLIB GRAPHICAL CLIENT ================= */
+
+/* ================= RAYLIB GRAPHICAL CLIENT ================= */
+#define Rectangle WinRectangle
+#define CloseWindow WinCloseWindow
+#define ShowCursor WinShowCursor
+#define LoadImage WinLoadImage
+#define DrawText WinDrawText
+#define DrawTextEx WinDrawTextEx
+#define PlaySound WinPlaySound
+
+#include "raylib.h"
+
 #undef Rectangle
 #undef CloseWindow
 #undef ShowCursor
 #undef LoadImage
 #undef DrawText
+#undef DrawTextEx
 #undef PlaySound
-#include "raylib.h"
 
 static void draw_raylib_screen(int id, int round, int secs, int joinedNow, int over, int game,
                                const char *msg, const char *map, char players[4][128], const char *drops) {
