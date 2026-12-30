@@ -20,13 +20,29 @@
 #include <errno.h>
 
 #ifdef _WIN32
-  #ifndef _WIN32_WINNT
-  #define _WIN32_WINNT 0x0600
-  #endif
-  #include <winsock2.h>
-  #include <ws2tcpip.h>
-  #include <windows.h>
-  #include <conio.h>
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+
+/* Hide Windows functions that clash with Raylib */
+#define Rectangle WinRectangle
+#define CloseWindow WinCloseWindow
+#define ShowCursor WinShowCursor
+#define DrawTextEx WinDrawTextEx
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <conio.h>
+
+#undef Rectangle
+#undef CloseWindow
+#undef ShowCursor
+#undef DrawTextEx
+#undef LoadImage
+#undef DrawText
+#undef PlaySound
+
   #define strtok_r strtok_s
   typedef SOCKET socket_t;
   #define CLOSESOCK closesocket
@@ -409,35 +425,7 @@ static void draw_screen(int id,int round,int secs,int joinedNow,int over,int gam
 }
 /* ================= RAYLIB GRAPHICAL CLIENT ================= */
 
-#undef Rectangle
-#undef CloseWindow
-#undef ShowCursor
-#undef LoadImage
-#undef DrawText
-#undef DrawTextEx
-#undef PlaySound
-
-#define Rectangle RayRectangle
-#define CloseWindow RayCloseWindow
-#define ShowCursor RayShowCursor
-#define LoadImage RayLoadImage
-#define DrawText RayDrawText
-#define DrawTextEx RayDrawTextEx
-#define PlaySound RayPlaySound
-
 #include "raylib.h"
-
-#undef Rectangle
-#undef CloseWindow
-#undef ShowCursor
-#undef LoadImage
-#undef DrawText
-#undef DrawTextEx
-#undef PlaySound
-
-/* Map clean names directly to Raylib's renamed functions */
-#define CloseWindow RayCloseWindow
-#define DrawText RayDrawText
 
 static void draw_raylib_screen(int id, int round, int secs, int joinedNow, int over, int game,
                                const char *msg, const char *map, char players[4][128], const char *drops) {
